@@ -6,6 +6,7 @@ import {
   COLOR_PALETTE,
   GHOST_INK_LIFETIME_MS,
   type ChaosTwist,
+  type ChatMessageKind,
   type DrawAction,
   type GameMode,
   type Point,
@@ -25,6 +26,13 @@ import { sfx } from '../lib/sfx';
 
 type ToolKind = 'brush' | 'fill' | 'eraser';
 
+export interface FloatingCanvasToast {
+  id: string;
+  senderName: string;
+  text: string;
+  kind: ChatMessageKind;
+}
+
 interface DrawingCanvasProps {
   isDrawer: boolean;
   canDrawNow: boolean;
@@ -36,6 +44,8 @@ interface DrawingCanvasProps {
   canUndo: boolean;
   canRedo: boolean;
   turnKey: string;
+  floatingToasts?: FloatingCanvasToast[];
+  compactMaxHeightPx?: number | null;
 }
 
 function drawSmoothStroke(
@@ -97,6 +107,8 @@ export function DrawingCanvas({
   canUndo,
   canRedo,
   turnKey,
+  floatingToasts = [],
+  compactMaxHeightPx = null,
 }: DrawingCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const actionsRef = useRef<DrawAction[]>([]);
@@ -481,10 +493,24 @@ export function DrawingCanvas({
 
   const inkPct = Math.max(0, Math.min(100, Math.round((localInk / maxInk) * 100)));
 
+  const canvasMaxWidthClass = isDrawer
+    ? 'max-w-[min(100%,calc(48dvh*1.25))]'
+    : 'max-w-[min(100%,calc(44dvh*1.25))]';
+
+  const canvasWrapperStyle =
+    compactMaxHeightPx !== null
+      ? { maxWidth: `min(100%, ${Math.round(compactMaxHeightPx * 1.25)}px)` }
+      : undefined;
+
   return (
-    <div className="space-y-2 sm:space-y-3">
-      {/* Canvas Board — aspect-locked and viewport-safe on mobile */}
-      <div className="relative mx-auto w-full max-w-[min(100%,calc(40dvh*1.5))] lg:max-w-full rounded-2xl border-[2.5px] sm:border-[3px] border-ink bg-white shadow-[4px_4px_0_#1A1B26] sm:shadow-[5px_5px_0_#1A1B26] overflow-hidden">
+    <div className="space-y-1.5 sm:space-y-2.5">
+      {/* Canvas Board — larger 5:4 mobile-friendly canvas, aspect-locked and viewport-safe */}
+      <div
+        style={canvasWrapperStyle}
+        className={`relative mx-auto w-full ${
+          compactMaxHeightPx === null ? canvasMaxWidthClass : ''
+        } lg:max-w-full rounded-2xl border-[2.5px] sm:border-[3px] border-ink bg-white shadow-[4px_4px_0_#1A1B26] sm:shadow-[5px_5px_0_#1A1B26] overflow-hidden`}
+      >
         {isMirror && (
           <div className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full bg-coral text-white border-2 border-ink text-[10px] sm:text-[11px] font-bold uppercase tracking-wider pointer-events-none">
             Mirror Mode
@@ -499,7 +525,7 @@ export function DrawingCanvas({
           onPointerMove={handlePointerMove}
           onPointerUp={finishStroke}
           onPointerCancel={finishStroke}
-          className={`w-full aspect-[3/2] block touch-none overscroll-none bg-white ${
+          className={`w-full aspect-[5/4] block touch-none overscroll-none bg-white ${
             isDrawer && canDrawNow
               ? tool === 'fill'
                 ? 'cursor-cell'
@@ -508,8 +534,42 @@ export function DrawingCanvas({
           }`}
         />
 
+        {/* Ephemeral Floating Message Popups (bottom-right, oldest at bottom, newest stacked above) */}
+        {floatingToasts.length > 0 && (
+          <div className="absolute bottom-2 right-2 z-10 pointer-events-none flex flex-col-reverse items-end gap-1 max-w-[80%]">
+            {floatingToasts.map((toast) => {
+              const tone =
+                toast.kind === 'correct'
+                  ? 'bg-mint/95 text-emerald-950 border-emerald-700'
+                  : toast.kind === 'close'
+                  ? 'bg-marigold/95 text-amber-950 border-amber-600'
+                  : toast.kind === 'vip'
+                  ? 'bg-violet/90 text-white border-violet'
+                  : 'bg-white/92 text-ink border-ink/35';
+
+              return (
+                <div
+                  key={toast.id}
+                  className={`px-2.5 py-0.5 sm:py-1 rounded-full border shadow-sm text-[11px] sm:text-xs font-bold backdrop-blur-[2px] animate-pop-in truncate max-w-full ${tone}`}
+                >
+                  {toast.kind === 'guess' || toast.kind === 'vip' ? (
+                    <>
+                      <span className={toast.kind === 'vip' ? 'text-white/90' : 'text-cobalt'}>
+                        {toast.senderName}:{' '}
+                      </span>
+                      <span>{toast.text}</span>
+                    </>
+                  ) : (
+                    <span>{toast.text}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {gameMode === 'ink_limit' && (
-          <div className="absolute bottom-2 right-2 z-10 bg-cream/95 border-2 border-ink rounded-xl px-2.5 py-1 flex items-center gap-1.5 shadow-[2px_2px_0_#1A1B26] pointer-events-none">
+          <div className="absolute bottom-2 left-2 z-10 bg-cream/95 border-2 border-ink rounded-xl px-2.5 py-1 flex items-center gap-1.5 shadow-[2px_2px_0_#1A1B26] pointer-events-none">
             <Droplet className="w-3.5 h-3.5 text-cobalt fill-cobalt" />
             <div className="w-16 sm:w-24 h-2 bg-paper rounded-full border border-ink overflow-hidden">
               <div
@@ -526,7 +586,7 @@ export function DrawingCanvas({
 
       {/* Studio Artist Toolbar (Drawer Only, Mobile-Compact) */}
       {isDrawer && canDrawNow && (
-        <div className="card-studio-sm p-2 sm:p-3 space-y-2 animate-pop-in">
+        <div className="card-studio-sm p-2 sm:p-3 space-y-1.5 sm:space-y-2 animate-pop-in">
           {/* Row 1: Tools + Undo/Redo/Clear */}
           <div className="flex items-center justify-between gap-1.5 flex-wrap">
             <div className="flex items-center gap-1">

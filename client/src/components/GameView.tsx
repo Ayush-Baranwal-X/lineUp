@@ -23,7 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { DrawingCanvas } from './DrawingCanvas';
+import { DrawingCanvas, type FloatingCanvasToast } from './DrawingCanvas';
 import { socket } from '../lib/socket';
 import { sfx } from '../lib/sfx';
 
@@ -34,14 +34,76 @@ interface GameViewProps {
   onLeave: () => void;
 }
 
-function WordHintDisplay({ hint }: { hint: string }) {
+const TOAST_LIFETIME_MS = 1600;
+const MAX_FLOATING_TOASTS = 4;
+
+function useMobileKeyboardViewport() {
+  const [state, setState] = useState<{
+    isMobile: boolean;
+    isKeyboardOpen: boolean;
+    vvHeight: number | null;
+    vvOffsetTop: number;
+  }>({
+    isMobile: typeof window !== 'undefined' ? window.innerWidth < 1024 : false,
+    isKeyboardOpen: false,
+    vvHeight: null,
+    vvOffsetTop: 0,
+  });
+
+  const baselineRef = useRef<{ width: number; height: number }>({
+    width: typeof window !== 'undefined' ? window.innerWidth : 0,
+    height: typeof window !== 'undefined' ? window.innerHeight : 0,
+  });
+
+  useEffect(() => {
+    const update = () => {
+      const w = window.innerWidth;
+      const isMobile = w < 1024;
+      const vv = window.visualViewport;
+      const vvH = vv ? vv.height : window.innerHeight;
+      const vvTop = vv ? vv.offsetTop : 0;
+
+      // Reset baseline when orientation/width changes or viewport grows taller
+      if (Math.abs(w - baselineRef.current.width) > 40 || vvH > baselineRef.current.height) {
+        baselineRef.current = { width: w, height: Math.max(window.innerHeight, vvH) };
+      }
+
+      const isKeyboardOpen = isMobile && vvH < baselineRef.current.height * 0.78;
+      setState({
+        isMobile,
+        isKeyboardOpen,
+        vvHeight: isMobile ? Math.round(vvH) : null,
+        vvOffsetTop: isMobile ? Math.round(vvTop) : 0,
+      });
+    };
+
+    update();
+    window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
+
+    return () => {
+      window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  return state;
+}
+
+function WordHintDisplay({ hint, compact = false }: { hint: string; compact?: boolean }) {
   if (!hint) return <span className="font-mono text-base sm:text-lg font-bold tracking-widest">...</span>;
   const words = hint.split(' ');
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-0.5">
+    <div className="flex flex-wrap items-center justify-center gap-x-3 sm:gap-x-4 gap-y-0.5">
       {words.map((w, wi) => (
         <div key={wi} className="inline-flex items-baseline gap-1">
-          <span className="font-mono text-lg sm:text-2xl font-bold tracking-[0.18em]">
+          <span
+            className={`font-mono font-bold tracking-[0.16em] ${
+              compact ? 'text-sm' : 'text-lg sm:text-2xl'
+            }`}
+          >
             {w}
           </span>
           <span className="text-[10px] sm:text-[11px] font-mono font-bold text-ink/50">
@@ -125,13 +187,20 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
   const [muted, setMuted] = useState(() => sfx.isMuted());
   const [mobilePlayersOpen, setMobilePlayersOpen] = useState(false);
   const [mobileChatSheetOpen, setMobileChatSheetOpen] = useState(false);
+  const [floatingToasts, setFloatingToasts] = useState<FloatingCanvasToast[]>([]);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const lastTickSecRef = useRef<number>(-1);
+  const seenMsgIdsRef = useRef<Set<string>>(new Set(messages.map((m) => m.id)));
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const { isMobile, isKeyboardOpen, vvHeight, vvOffsetTop } = useMobileKeyboardViewport();
 
   const isDrawer = room.drawerId === me.id;
   const drawer = room.players.find((p) => p.id === room.drawerId);
   const modeMeta = GAME_MODES.find((m) => m.id === room.rules.gameMode);
+  const turnKey = `${room.currentRound}_${room.turnIndex}_${room.drawerId ?? 'none'}_${room.phase}`;
 
   useEffect(() => {
     const update = () => {
@@ -158,9 +227,61 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
     return () => clearInterval(id);
   }, [room.phaseEndsAt, room.phase]);
 
+  // Clear floating popups whenever phase leaves drawing or turn changes
+  useEffect(() => {
+    if (room.phase !== 'drawing') {
+      for (const t of toastTimersRef.current.values()) clearTimeout(t);
+      toastTimersRef.current.clear();
+      setFloatingToasts([]);
+    }
+  }, [turnKey, room.phase]);
+
+  // Cleanup all toast timers on unmount
+  useEffect(() => {
+    return () => {
+      for (const t of toastTimersRef.current.values()) clearTimeout(t);
+      toastTimersRef.current.clear();
+    };
+  }, []);
+
+  // Spawn ephemeral floating canvas popups for new messages during drawing
+  useEffect(() => {
+    const newMsgs: ChatMessage[] = [];
+    for (const m of messages) {
+      if (!seenMsgIdsRef.current.has(m.id)) {
+        seenMsgIdsRef.current.add(m.id);
+        newMsgs.push(m);
+      }
+    }
+    if (newMsgs.length === 0 || room.phase !== 'drawing') return;
+
+    const popupMsgs = newMsgs.filter(
+      (m) => m.kind === 'guess' || m.kind === 'correct' || m.kind === 'close' || m.kind === 'vip',
+    );
+    if (popupMsgs.length === 0) return;
+
+    setFloatingToasts((prev) => [
+      ...prev.slice(-(MAX_FLOATING_TOASTS - popupMsgs.length)),
+      ...popupMsgs.map((m) => ({
+        id: m.id,
+        senderName: m.senderName,
+        text: m.text,
+        kind: m.kind,
+      })),
+    ]);
+
+    for (const m of popupMsgs) {
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(m.id);
+        setFloatingToasts((prev) => prev.filter((t) => t.id !== m.id));
+      }, TOAST_LIFETIME_MS);
+      toastTimersRef.current.set(m.id, timer);
+    }
+  }, [messages, room.phase]);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+  }, [messages.length, isKeyboardOpen]);
 
   const sortedPlayers = useMemo(
     () =>
@@ -182,12 +303,31 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
     if (!trimmed) return;
     socket.emit('chat:send', trimmed);
     setGuessText('');
+    if (!(isDrawer && room.phase === 'drawing')) {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
   };
 
-  const turnKey = `${room.currentRound}_${room.turnIndex}_${room.drawerId ?? 'none'}_${room.phase}`;
   const isUrgent = room.phase === 'drawing' && secondsLeft > 0 && secondsLeft <= 10;
   const latestMsg = messages[messages.length - 1];
   const hideChatUnderCanvasOnMobile = isDrawer && room.phase === 'drawing';
+
+  const compactCanvasMaxHeightPx =
+    isMobile && isKeyboardOpen && vvHeight
+      ? Math.max(125, Math.floor(vvHeight * 0.36))
+      : null;
+
+  const mobileKeyboardContainerStyle =
+    isMobile && isKeyboardOpen && vvHeight
+      ? {
+          position: 'fixed' as const,
+          top: `${vvOffsetTop}px`,
+          left: 0,
+          right: 0,
+          height: `${vvHeight}px`,
+          zIndex: 20,
+        }
+      : undefined;
 
   const renderMessageItem = (m: ChatMessage) => {
     if (m.kind === 'correct') {
@@ -234,128 +374,160 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
   };
 
   return (
-    <div className="h-[100dvh] overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible bg-sketch-grid py-2 px-2 sm:py-3 sm:px-5 flex flex-col gap-2 sm:gap-3 overscroll-none">
-      {/* Top Studio HUD — Compact 2-Row on Mobile, Single-Row on Desktop */}
-      <header className="max-w-7xl w-full mx-auto card-studio px-2.5 py-2 sm:px-4 sm:py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 lg:gap-3 shrink-0">
-        {/* Row 1 on Mobile / Left+Right Controls */}
-        <div className="flex items-center justify-between gap-2 w-full lg:w-auto">
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
-            <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-ink text-white font-mono text-[11px] sm:text-xs font-bold hidden sm:inline">
-              {room.roomId}
-            </span>
-            <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-marigold/35 border-2 border-ink text-[11px] sm:text-xs font-bold whitespace-nowrap">
+    <div
+      style={mobileKeyboardContainerStyle}
+      className="h-[100dvh] overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible bg-sketch-grid py-1.5 px-2 sm:py-3 sm:px-5 flex flex-col gap-1.5 sm:gap-3 overscroll-none"
+    >
+      {/* Top Studio HUD — Ultra-compact single row when mobile keyboard is open */}
+      <header className="max-w-7xl w-full mx-auto card-studio px-2.5 py-1.5 sm:px-4 sm:py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-1 lg:gap-3 shrink-0">
+        {isKeyboardOpen ? (
+          <div className="flex items-center justify-between gap-2 w-full">
+            <span className="px-2 py-0.5 rounded-lg bg-marigold/35 border-2 border-ink text-[11px] font-bold shrink-0">
               R{room.currentRound}/{room.totalRounds}
             </span>
-            {modeMeta && (
-              <span
-                style={{ borderColor: modeMeta.badgeColor }}
-                className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-white border-2 text-[11px] sm:text-xs font-bold hidden md:inline-flex items-center gap-1"
-              >
-                <Sparkles className="w-3 h-3" style={{ color: modeMeta.badgeColor }} />
-                {modeMeta.name}
-              </span>
-            )}
-            {room.chaosTwist && (
-              <span className="px-2 py-0.5 rounded-lg bg-coral text-white border-2 border-ink text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 truncate max-w-[140px] sm:max-w-none">
-                <Zap className="w-3 h-3 fill-white shrink-0" />
-                <span className="truncate">{CHAOS_TWIST_META[room.chaosTwist].label}</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Mobile Players Sheet Trigger */}
-            <button
-              type="button"
-              onClick={() => setMobilePlayersOpen(true)}
-              className="lg:hidden btn-studio px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
-              title="View Players & Scores"
-            >
-              <Users className="w-3.5 h-3.5 text-cobalt" />
-              <span>{sortedPlayers.length}</span>
-            </button>
-
-            {/* Mobile Chat Peek Trigger (for drawer while drawing) */}
-            {hideChatUnderCanvasOnMobile && (
-              <button
-                type="button"
-                onClick={() => setMobileChatSheetOpen(true)}
-                className="lg:hidden btn-studio px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
-                title="View Guesses"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-mint" />
-                <span>Chat</span>
-              </button>
-            )}
-
+            <div className="flex-1 min-w-0 text-center">
+              {room.phase === 'drawing' ? (
+                <WordHintDisplay hint={room.wordHint} compact />
+              ) : room.phase === 'choosing' ? (
+                <span className="font-display font-bold text-xs text-ink/80 truncate block">
+                  {drawer?.name ?? 'Artist'} is choosing...
+                </span>
+              ) : (
+                <span className="font-display font-bold text-xs text-mint truncate block">
+                  Word: {room.turnSummary?.word}
+                </span>
+              )}
+            </div>
             <div
-              className={`px-2.5 py-1 rounded-xl border-2 border-ink font-mono text-xs sm:text-base font-bold flex items-center gap-1 ${
+              className={`px-2 py-0.5 rounded-lg border-2 border-ink font-mono text-xs font-bold flex items-center gap-1 shrink-0 ${
                 isUrgent ? 'bg-coral text-white animate-pulse' : 'bg-paper text-ink'
               }`}
             >
-              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Clock className="w-3 h-3" />
               <span>{secondsLeft}s</span>
             </div>
-
-            <button
-              type="button"
-              onClick={handleToggleMute}
-              className="btn-studio p-1.5 sm:p-2 bg-white"
-              title={muted ? 'Unmute SFX' : 'Mute SFX'}
-            >
-              {muted ? (
-                <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-coral" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-mint" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onLeave}
-              className="btn-studio p-1.5 sm:p-2 bg-white text-coral"
-              title="Leave room"
-            >
-              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Row 1 on Mobile / Left+Right Controls */}
+            <div className="flex items-center justify-between gap-2 w-full lg:w-auto">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
+                <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-ink text-white font-mono text-[11px] sm:text-xs font-bold hidden sm:inline">
+                  {room.roomId}
+                </span>
+                <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-marigold/35 border-2 border-ink text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                  R{room.currentRound}/{room.totalRounds}
+                </span>
+                {modeMeta && (
+                  <span
+                    style={{ borderColor: modeMeta.badgeColor }}
+                    className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-white border-2 text-[11px] sm:text-xs font-bold hidden md:inline-flex items-center gap-1"
+                  >
+                    <Sparkles className="w-3 h-3" style={{ color: modeMeta.badgeColor }} />
+                    {modeMeta.name}
+                  </span>
+                )}
+                {room.chaosTwist && (
+                  <span className="px-2 py-0.5 rounded-lg bg-coral text-white border-2 border-ink text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 truncate max-w-[140px] sm:max-w-none">
+                    <Zap className="w-3 h-3 fill-white shrink-0" />
+                    <span className="truncate">{CHAOS_TWIST_META[room.chaosTwist].label}</span>
+                  </span>
+                )}
+              </div>
 
-        {/* Word / Hint Display (Row 2 on Mobile, Center on Desktop) */}
-        <div className="lg:order-none w-full lg:flex-1 lg:min-w-[200px] text-center px-1 border-t border-ink/10 pt-1 lg:border-t-0 lg:pt-0">
-          {room.phase === 'choosing' && (
-            <p className="font-display font-bold text-sm sm:text-lg text-ink/80">
-              {isDrawer
-                ? 'Choose a word to draw!'
-                : `${drawer?.name ?? 'Artist'} is picking a word...`}
-            </p>
-          )}
-          {room.phase === 'drawing' && (
-            <div>
-              {isDrawer && room.secretWord ? (
-                <div className="inline-flex items-center gap-2 px-3 py-0.5 sm:px-4 sm:py-1 rounded-xl bg-cobalt/10 border-2 border-cobalt">
-                  <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-cobalt">
-                    Draw:
-                  </span>
-                  <span className="font-display text-base sm:text-xl font-bold tracking-wide text-ink">
-                    {room.secretWord.toUpperCase()}
-                  </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMobilePlayersOpen(true)}
+                  className="lg:hidden btn-studio px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
+                  title="View Players & Scores"
+                >
+                  <Users className="w-3.5 h-3.5 text-cobalt" />
+                  <span>{sortedPlayers.length}</span>
+                </button>
+
+                {hideChatUnderCanvasOnMobile && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileChatSheetOpen(true)}
+                    className="lg:hidden btn-studio px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
+                    title="View Guesses"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-mint" />
+                    <span>Chat</span>
+                  </button>
+                )}
+
+                <div
+                  className={`px-2.5 py-1 rounded-xl border-2 border-ink font-mono text-xs sm:text-base font-bold flex items-center gap-1 ${
+                    isUrgent ? 'bg-coral text-white animate-pulse' : 'bg-paper text-ink'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <span>{secondsLeft}s</span>
                 </div>
-              ) : (
-                <WordHintDisplay hint={room.wordHint} />
+
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  className="btn-studio p-1.5 sm:p-2 bg-white"
+                  title={muted ? 'Unmute SFX' : 'Mute SFX'}
+                >
+                  {muted ? (
+                    <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-coral" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-mint" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onLeave}
+                  className="btn-studio p-1.5 sm:p-2 bg-white text-coral"
+                  title="Leave room"
+                >
+                  <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Word / Hint Display */}
+            <div className="lg:order-none w-full lg:flex-1 lg:min-w-[200px] text-center px-1 border-t border-ink/10 pt-1 lg:border-t-0 lg:pt-0">
+              {room.phase === 'choosing' && (
+                <p className="font-display font-bold text-sm sm:text-lg text-ink/80">
+                  {isDrawer
+                    ? 'Choose a word to draw!'
+                    : `${drawer?.name ?? 'Artist'} is picking a word...`}
+                </p>
+              )}
+              {room.phase === 'drawing' && (
+                <div>
+                  {isDrawer && room.secretWord ? (
+                    <div className="inline-flex items-center gap-2 px-3 py-0.5 sm:px-4 sm:py-1 rounded-xl bg-cobalt/10 border-2 border-cobalt">
+                      <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-cobalt">
+                        Draw:
+                      </span>
+                      <span className="font-display text-base sm:text-xl font-bold tracking-wide text-ink">
+                        {room.secretWord.toUpperCase()}
+                      </span>
+                    </div>
+                  ) : (
+                    <WordHintDisplay hint={room.wordHint} />
+                  )}
+                </div>
+              )}
+              {room.phase === 'turn_end' && (
+                <p className="font-display font-bold text-base sm:text-lg text-mint">
+                  Answer: <span className="text-ink underline decoration-2">{room.turnSummary?.word}</span>
+                </p>
               )}
             </div>
-          )}
-          {room.phase === 'turn_end' && (
-            <p className="font-display font-bold text-base sm:text-lg text-mint">
-              Answer: <span className="text-ink underline decoration-2">{room.turnSummary?.word}</span>
-            </p>
-          )}
-        </div>
+          </>
+        )}
       </header>
 
       {/* Main Content: Mobile Flex Column (Canvas -> Chat/Tools), Desktop 3-Column Grid */}
-      <div className="max-w-7xl w-full mx-auto flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-2 sm:gap-3.5 lg:items-start">
+      <div className="max-w-7xl w-full mx-auto flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-1.5 sm:gap-3.5 lg:items-start">
         {/* Desktop Left: Player Scoreboard */}
         <aside className="hidden lg:block lg:col-span-3 card-studio p-3.5 space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-ink/65 px-1">
@@ -383,6 +555,8 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
             canUndo={room.canUndo}
             canRedo={room.canRedo}
             turnKey={turnKey}
+            floatingToasts={floatingToasts}
+            compactMaxHeightPx={compactCanvasMaxHeightPx}
           />
 
           {/* Compact Live Guess Ticker for Mobile Drawer */}
@@ -402,10 +576,10 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
             </button>
           )}
 
-          {/* Choosing Word Modal Overlay */}
+          {/* Choosing Word Modal Overlay — Viewport-centered on mobile, canvas-centered on desktop */}
           {room.phase === 'choosing' && (
-            <div className="absolute inset-0 z-20 rounded-2xl bg-ink/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
-              <div className="card-studio p-4 sm:p-6 max-w-lg w-full text-center space-y-3 sm:space-y-4 animate-pop-in">
+            <div className="fixed inset-0 z-30 lg:absolute lg:inset-0 lg:z-20 lg:rounded-2xl bg-ink/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+              <div className="card-studio p-5 sm:p-6 max-w-md w-full max-h-[84dvh] overflow-y-auto text-center space-y-3.5 sm:space-y-4 animate-pop-in">
                 {isDrawer && room.wordOptions ? (
                   <>
                     <div>
@@ -416,7 +590,11 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
                         Pick a Word
                       </h3>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div
+                      className={`grid gap-2.5 ${
+                        room.wordOptions.length >= 4 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+                      }`}
+                    >
                       {room.wordOptions.map((word) => {
                         const wc = countWordsInPhrase(word);
                         return (
@@ -427,10 +605,10 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
                               sfx.playPop();
                               socket.emit('game:pick-word', word);
                             }}
-                            className="btn-studio py-2.5 px-3 bg-white hover:bg-marigold/30 text-center flex flex-col items-center gap-0.5"
+                            className="btn-studio py-3 px-4 bg-white hover:bg-marigold/30 text-center flex flex-col items-center gap-0.5"
                           >
-                            <span className="font-display text-base sm:text-lg font-bold">{word}</span>
-                            <span className="text-[10px] font-mono font-bold text-ink/55">
+                            <span className="font-display text-lg font-bold">{word}</span>
+                            <span className="text-[11px] font-mono font-bold text-ink/55">
                               {wc} {wc === 1 ? 'word' : 'words'} &bull; {word.replace(/\s/g, '').length} letters
                             </span>
                           </button>
@@ -439,12 +617,12 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
                     </div>
                   </>
                 ) : (
-                  <div className="py-3 space-y-2.5">
+                  <div className="py-4 space-y-3">
                     {drawer && (
                       <Avatar
                         avatarId={drawer.avatarId}
                         bgColor={drawer.avatarBg}
-                        size={60}
+                        size={64}
                         className="mx-auto animate-float-slow"
                       />
                     )}
@@ -460,10 +638,10 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
             </div>
           )}
 
-          {/* Turn End Summary Overlay */}
+          {/* Turn End Summary Overlay — Viewport-centered on mobile, canvas-centered on desktop */}
           {room.phase === 'turn_end' && room.turnSummary && (
-            <div className="absolute inset-0 z-20 rounded-2xl bg-ink/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
-              <div className="card-studio p-4 sm:p-6 max-w-md w-full space-y-3 animate-pop-in">
+            <div className="fixed inset-0 z-30 lg:absolute lg:inset-0 lg:z-20 lg:rounded-2xl bg-ink/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+              <div className="card-studio p-5 sm:p-6 max-w-md w-full max-h-[84dvh] overflow-y-auto space-y-3.5 animate-pop-in">
                 <div className="text-center">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-ink/60">
                     {room.turnSummary.reason === 'all_guessed'
@@ -480,7 +658,7 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
                   </h3>
                 </div>
 
-                <div className="space-y-1.5 max-h-44 sm:max-h-56 overflow-y-auto">
+                <div className="space-y-1.5 max-h-48 sm:max-h-56 overflow-y-auto">
                   {room.turnSummary.playerDeltas.map((d) => (
                     <div
                       key={d.playerId}
@@ -514,31 +692,40 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
           )}
         </section>
 
-        {/* Right / Bottom: Guess & Event Chat (directly under canvas for mobile guessers!) */}
+        {/* Right / Bottom: Guess & Event Chat (stays visible right above keyboard on mobile!) */}
         <aside
-          className={`lg:col-span-3 card-studio p-2.5 sm:p-3.5 flex-col min-h-0 flex-1 lg:h-[580px] ${
+          className={`lg:col-span-3 card-studio p-2 sm:p-3.5 flex-col min-h-0 flex-1 lg:h-[580px] ${
             hideChatUnderCanvasOnMobile ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="flex items-center justify-between pb-1.5 border-b-2 border-ink/10 shrink-0">
-            <h3 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-ink/65">
-              Guesses &amp; Chat
-            </h3>
-            {me.hasGuessed && room.phase === 'drawing' && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet/15 text-violet border border-violet/40">
-                Solved VIP Chat
-              </span>
-            )}
-          </div>
+          {!isKeyboardOpen && (
+            <div className="flex items-center justify-between pb-1.5 border-b-2 border-ink/10 shrink-0">
+              <h3 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-ink/65">
+                Guesses &amp; Chat
+              </h3>
+              {me.hasGuessed && room.phase === 'drawing' && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet/15 text-violet border border-violet/40">
+                  Solved VIP Chat
+                </span>
+              )}
+            </div>
+          )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto py-2 space-y-1 pr-1">
+          <div className="flex-1 min-h-0 overflow-y-auto py-1.5 sm:py-2 space-y-1 pr-1">
             {messages.map(renderMessageItem)}
             <div ref={chatEndRef} />
           </div>
 
-          <form onSubmit={handleSendChat} className="pt-2 border-t-2 border-ink/10 flex gap-1.5 shrink-0">
+          <form
+            onSubmit={handleSendChat}
+            className="pt-1.5 sm:pt-2 border-t-2 border-ink/10 flex gap-1.5 shrink-0"
+          >
             <input
+              ref={inputRef}
               type="text"
+              enterKeyHint="send"
+              autoComplete="off"
+              autoCorrect="off"
               maxLength={120}
               disabled={isDrawer && room.phase === 'drawing'}
               value={guessText}
@@ -554,6 +741,8 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
             />
             <button
               type="submit"
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
               disabled={(isDrawer && room.phase === 'drawing') || !guessText.trim()}
               className="btn-studio px-3.5 py-2 bg-cobalt text-white shrink-0"
               aria-label="Send guess"
