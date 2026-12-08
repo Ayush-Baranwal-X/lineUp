@@ -205,7 +205,7 @@ export function LobbyView({ room, me, onLeave }: LobbyViewProps) {
                   maxLength={20}
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-white border-2 border-ink text-sm font-bold"
+                  className="w-full px-3 py-2 rounded-lg bg-white border-2 border-ink text-base sm:text-sm font-bold"
                   placeholder="Your name"
                 />
                 <AvatarPicker
@@ -501,7 +501,7 @@ export function LobbyView({ room, me, onLeave }: LobbyViewProps) {
                 onChange={(e) => setCustomWordsText(e.target.value)}
                 onBlur={handleCustomWordsBlur}
                 placeholder="e.g. pizza slice, secret base, flying dog, banana"
-                className="w-full p-3 rounded-xl bg-white border-2 border-ink text-sm font-medium focus:outline-none focus:ring-2 focus:ring-cobalt disabled:opacity-75"
+                className="w-full p-3 rounded-xl bg-white border-2 border-ink text-base sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-cobalt disabled:opacity-75"
               />
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
@@ -657,7 +657,7 @@ export function LobbyView({ room, me, onLeave }: LobbyViewProps) {
 
       {/* Mobile Sticky Start Bar for Host */}
       {me.isHost && (
-        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 p-3 bg-cream/95 backdrop-blur-sm border-t-2 border-ink">
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-cream/95 backdrop-blur-sm border-t-2 border-ink">
           {startError && (
             <p className="text-xs font-bold text-coral bg-coral/10 border border-coral rounded-lg p-1.5 mb-2 text-center">
               {startError}

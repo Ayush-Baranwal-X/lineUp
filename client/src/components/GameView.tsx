@@ -304,7 +304,7 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
     socket.emit('chat:send', trimmed);
     setGuessText('');
     if (!(isDrawer && room.phase === 'drawing')) {
-      requestAnimationFrame(() => inputRef.current?.focus());
+      inputRef.current?.focus();
     }
   };
 
@@ -737,7 +737,7 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
                   ? 'Chat with solved players...'
                   : 'Type your guess...'
               }
-              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border-2 border-ink text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-cobalt disabled:bg-paper disabled:text-ink/50"
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border-2 border-ink text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-cobalt disabled:bg-paper disabled:text-ink/50"
             />
             <button
               type="submit"

@@ -525,7 +525,7 @@ export function DrawingCanvas({
           onPointerMove={handlePointerMove}
           onPointerUp={finishStroke}
           onPointerCancel={finishStroke}
-          className={`w-full aspect-[5/4] block touch-none overscroll-none bg-white ${
+          className={`w-full aspect-[5/4] block touch-none overscroll-none select-none [-webkit-touch-callout:none] [-webkit-user-select:none] bg-white ${
             isDrawer && canDrawNow
               ? tool === 'fill'
                 ? 'cursor-cell'
