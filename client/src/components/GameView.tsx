@@ -410,12 +410,12 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
         ) : (
           <>
             {/* Row 1 on Mobile / Left+Right Controls */}
-            <div className="flex items-center justify-between gap-2 w-full lg:w-auto">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2 w-full lg:w-auto">
+              <div className="flex items-center gap-1 sm:gap-2 flex-wrap min-w-0">
                 <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-ink text-white font-mono text-[11px] sm:text-xs font-bold hidden sm:inline">
                   {room.roomId}
                 </span>
-                <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-marigold/35 border-2 border-ink text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-marigold/35 border-2 border-ink text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0">
                   R{room.currentRound}/{room.totalRounds}
                 </span>
                 {modeMeta && (
@@ -428,18 +428,18 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
                   </span>
                 )}
                 {room.chaosTwist && (
-                  <span className="px-2 py-0.5 rounded-lg bg-coral text-white border-2 border-ink text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 truncate max-w-[140px] sm:max-w-none">
+                  <span className="px-2 py-0.5 rounded-lg bg-coral text-white border-2 border-ink text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 truncate max-w-[100px] sm:max-w-none">
                     <Zap className="w-3 h-3 fill-white shrink-0" />
                     <span className="truncate">{CHAOS_TWIST_META[room.chaosTwist].label}</span>
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setMobilePlayersOpen(true)}
-                  className="lg:hidden btn-studio px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
+                  className="lg:hidden btn-studio px-1.5 sm:px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
                   title="View Players & Scores"
                 >
                   <Users className="w-3.5 h-3.5 text-cobalt" />
@@ -450,16 +450,16 @@ export function GameView({ room, me, messages, onLeave }: GameViewProps) {
                   <button
                     type="button"
                     onClick={() => setMobileChatSheetOpen(true)}
-                    className="lg:hidden btn-studio px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
+                    className="lg:hidden btn-studio px-1.5 sm:px-2 py-1 bg-white text-[11px] font-bold flex items-center gap-1"
                     title="View Guesses"
                   >
                     <MessageSquare className="w-3.5 h-3.5 text-mint" />
-                    <span>Chat</span>
+                    <span className="hidden min-[360px]:inline">Chat</span>
                   </button>
                 )}
 
                 <div
-                  className={`px-2.5 py-1 rounded-xl border-2 border-ink font-mono text-xs sm:text-base font-bold flex items-center gap-1 ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-xl border-2 border-ink font-mono text-xs sm:text-base font-bold flex items-center gap-1 ${
                     isUrgent ? 'bg-coral text-white animate-pulse' : 'bg-paper text-ink'
                   }`}
                 >

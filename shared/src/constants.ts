@@ -143,30 +143,28 @@ export const AVATAR_BG_COLORS: ReadonlyArray<string> = [
 ];
 
 export const COLOR_PALETTE: ReadonlyArray<string> = [
+  // Row 1: Neutrals & Warm
   '#1A1B26', // Ink Black
-  '#4B5563', // Slate Gray
-  '#9CA3AF', // Cool Gray
+  '#4B5563', // Dark Gray
+  '#9CA3AF', // Light Gray
   '#FFFFFF', // Pure White
-  '#EF4444', // Coral Red
-  '#991B1B', // Crimson
-  '#F97316', // Tangerine
-  '#F59E0B', // Marigold
-  '#FACC15', // Canary
+  '#EF4444', // Red
+  '#991B1B', // Dark Red
+  '#F97316', // Orange
+  '#FACC15', // Yellow
+  '#FDBA74', // Peach / Skin
+  '#EC4899', // Pink
+  // Row 2: Cool & Earth
   '#84CC16', // Lime
-  '#22C55E', // Emerald
-  '#15803D', // Forest
-  '#14B8A6', // Teal
+  '#22C55E', // Green
+  '#15803D', // Forest Green
   '#06B6D4', // Cyan
-  '#3B82F6', // Cobalt
+  '#3B82F6', // Cobalt Blue
   '#1D4ED8', // Royal Blue
-  '#6366F1', // Indigo
-  '#8B5CF6', // Violet
-  '#D946EF', // Magenta
-  '#EC4899', // Bubblegum
-  '#FDE68A', // Cream
-  '#FDBA74', // Peach
-  '#B45309', // Chestnut
-  '#78350F', // Espresso
+  '#8B5CF6', // Purple
+  '#C026D3', // Magenta
+  '#B45309', // Chestnut Brown
+  '#78350F', // Espresso Brown
 ];
 
 export const BRUSH_SIZES: ReadonlyArray<{ label: string; size: number }> = [

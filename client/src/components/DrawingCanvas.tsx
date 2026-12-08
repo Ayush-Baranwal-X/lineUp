@@ -699,8 +699,8 @@ export function DrawingCanvas({
             </div>
           </div>
 
-          {/* Row 3: Scrollable Swatches on Mobile, Wrapped on Tablet/Desktop */}
-          <div className="flex items-center gap-1.5 pt-1 border-t border-ink/10 overflow-x-auto sm:overflow-visible sm:flex-wrap no-scrollbar pb-0.5">
+          {/* Row 3: Responsive 2-Row Grid (10x2) — fits all screen widths cleanly without clipping */}
+          <div className="grid grid-cols-10 gap-1.5 pt-1.5 px-0.5 pb-0.5 border-t border-ink/10">
             {COLOR_PALETTE.map((swatch) => {
               const selected =
                 color.toLowerCase() === swatch.toLowerCase() && tool !== 'eraser';
@@ -713,35 +713,15 @@ export function DrawingCanvas({
                     if (tool === 'eraser') setTool('brush');
                   }}
                   style={{ backgroundColor: swatch }}
-                  className={`w-7 h-7 shrink-0 rounded-lg border-2 cursor-pointer transition ${
+                  className={`w-full aspect-square max-h-8 mx-auto rounded-lg border-2 cursor-pointer transition ${
                     selected
-                      ? 'border-ink scale-110 shadow-[2px_2px_0_#1A1B26] ring-2 ring-white'
+                      ? 'border-ink ring-2 ring-ink ring-offset-1 shadow-[1.5px_1.5px_0_#1A1B26] -translate-y-0.5'
                       : 'border-ink/35 hover:scale-105'
                   }`}
                   aria-label={`Color ${swatch}`}
                 />
               );
             })}
-
-            <label
-              className="shrink-0 ml-1 inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border-2 border-ink bg-white text-xs font-bold cursor-pointer hover:bg-paper"
-              title="Pick any custom color"
-            >
-              <span
-                style={{ backgroundColor: color }}
-                className="w-3.5 h-3.5 rounded-full border border-ink"
-              />
-              <span>Custom</span>
-              <input
-                type="color"
-                value={color}
-                onChange={(e) => {
-                  setColor(e.target.value);
-                  if (tool === 'eraser') setTool('brush');
-                }}
-                className="sr-only"
-              />
-            </label>
           </div>
         </div>
       )}
