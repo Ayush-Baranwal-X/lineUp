@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Offset ink shadow -->
+  <rect x="8" y="8" width="52" height="52" rx="16" fill="#1A1B26" />
+  <!-- Coral studio tile -->
+  <rect x="4" y="4" width="52" height="52" rx="16" fill="#FF5A5F" stroke="#1A1B26" stroke-width="3.5" />
+  <!-- Centered white Paintbrush2 icon -->
+  <g
+    transform="translate(13 13) scale(1.42)"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <path d="M10 2v2" />
+    <path d="M14 2v4" />
+    <path d="M17 2a1 1 0 0 1 1 1v9H6V3a1 1 0 0 1 1-1z" />
+    <path d="M6 12a1 1 0 0 0-1 1v1a2 2 0 0 0 2 2h2a1 1 0 0 1 1 1v2.9a2 2 0 1 0 4 0V17a1 1 0 0 1 1-1h2a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1" />
+  </g>
+</svg>

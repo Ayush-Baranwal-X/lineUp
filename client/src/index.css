@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fredoka", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-ink: #1A1B26;
+  --color-paper: #F6F3EC;
+  --color-cream: #FFFDF8;
+  --color-cobalt: #2563EB;
+  --color-coral: #FF5A5F;
+  --color-marigold: #FBBF24;
+  --color-mint: #10B981;
+  --color-violet: #7C3AED;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #F6F3EC;
+    color: #1A1B26;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.bg-sketch-grid {
+  background-color: #F6F3EC;
+  background-image:
+    radial-gradient(#D5CFC2 1.35px, transparent 1.35px),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.45) 0%, rgba(246, 243, 236, 0) 60%);
+  background-size: 22px 22px, 100% 100%;
+}
+
+.card-studio {
+  background-color: #FFFDF8;
+  border: 2.5px solid #1A1B26;
+  border-radius: 1.15rem;
+  box-shadow: 4px 4px 0 #1A1B26;
+}
+
+.card-studio-sm {
+  background-color: #FFFDF8;
+  border: 2px solid #1A1B26;
+  border-radius: 0.85rem;
+  box-shadow: 3px 3px 0 #1A1B26;
+}
+
+.btn-studio {
+  border: 2.5px solid #1A1B26;
+  border-radius: 0.85rem;
+  box-shadow: 3px 3px 0 #1A1B26;
+  transition: transform 110ms ease, box-shadow 110ms ease, background-color 110ms ease;
+  cursor: pointer;
+}
+
+.btn-studio:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #1A1B26;
+}
+
+.btn-studio:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #1A1B26;
+}
+
+.btn-studio:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1deg);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 3.6s ease-in-out infinite;
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(26, 27, 38, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(26, 27, 38, 0.4);
+}
